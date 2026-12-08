@@ -1,0 +1,36 @@
+README.md
+  s_e1243813b4c4cf::t_a9b17896efcbb5 63,66,113-119
+src/lib/compressedGltf.ts
+  s_e1243813b4c4cf::t_faf350e07e4097 1-182,191-193
+  s_e1243813b4c4cf::t_4fc2ab99f89314 183-190
+scripts/compress-assets.mjs
+  s_e1243813b4c4cf::t_505e566dee1de1 1-69
+package.json
+  s_e1243813b4c4cf::t_62372f3ac63a94 22
+src/components/CellScene.tsx
+  s_e1243813b4c4cf::t_d228c87b5ec4cd 118
+  s_e1243813b4c4cf::t_82af31585c4751 20
+  s_e1243813b4c4cf::t_532a56e9e4fe6c 941-943
+src/data/cells.ts
+  s_e1243813b4c4cf::t_83a59d7c2a9bb7 181
+  s_e1243813b4c4cf::t_d4c1b657e1c992 262
+src/lib/download.ts
+  s_e1243813b4c4cf::t_feff83e4508d7f 54-57
+  s_e1243813b4c4cf::t_73d50494979449 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.5.3",
+  "base_commit_sha": "1c1753f456b03e68caf4498859e52ad7040b27cb",
+  "prompts": {},
+  "sessions": {
+    "s_e1243813b4c4cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dac1ff087ffeATZmxuNPV8oSDg",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    }
+  }
+}
