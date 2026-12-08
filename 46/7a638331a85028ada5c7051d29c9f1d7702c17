@@ -1,0 +1,46 @@
+src/styles.css
+  s_f176129e5054c1::t_2059bed2b946d8 1111-1263
+src/main.tsx
+  s_f176129e5054c1::t_d599f0ac0cc524 4,9-26
+src/components/ErrorBoundary.tsx
+  s_f176129e5054c1::t_f03c94d08781bf 1-44
+README.md
+  s_e1243813b4c4cf::t_9bb7d8a570b03e 121-122
+src/components/Stage.tsx
+  s_f176129e5054c1::t_c6c23bdaafcb6b 5
+  s_f176129e5054c1::t_c5a18e0038ce07 88-112
+src/lib/compressedGltf.ts
+  s_f176129e5054c1::t_5a7b672e9041b8 118-135,140-190,196-207,211-224,226-228,231,247-255,257-258,260-261
+  s_f176129e5054c1::t_ae3fd813a9e108 297-323
+src/components/CellScene.tsx
+  s_f176129e5054c1::t_9dec5da557457a 1088-1094,1097-1102,1117-1120,1124-1139,1142-1207,1209-1213,1215-1260,1262-1269,1271-1284
+  s_f176129e5054c1::t_01f346ad46a751 1095-1096,1103-1116,1121-1123
+  s_f176129e5054c1::t_a7d78d379d62a1 960-980,1003,1009-1043
+  s_f176129e5054c1::t_d9d155d2671d26 14,20
+  s_f176129e5054c1::t_66b71584ce6fa2 120-134,145-148,153,160-186,188,190,192-193,200-203,206,208-217
+  s_f176129e5054c1::t_cc9123a9f139cf 3-13,30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.5.3",
+  "base_commit_sha": "467a638331a85028ada5c7051d29c9f1d7702c17",
+  "prompts": {},
+  "sessions": {
+    "s_e1243813b4c4cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dac1ff087ffeATZmxuNPV8oSDg",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    },
+    "s_f176129e5054c1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dab7c0263ffem5kavb5hba8s07",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    }
+  }
+}
