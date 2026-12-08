@@ -1,13 +1,23 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Center, ContactShadows, Environment, Float, Html, OrbitControls, RoundedBox } from "@react-three/drei";
-import { ACESFilmicToneMapping } from "three";
-import { Suspense, useMemo, useRef } from "react";
 import {
+  Center,
+  ContactShadows,
+  Environment,
+  Float,
+  Html,
+  Lightformer,
+  OrbitControls,
+  RoundedBox,
+} from "@react-three/drei";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ACESFilmicToneMapping,
   CatmullRomCurve3,
   Group,
   Mesh,
   TubeGeometry,
   Vector3,
+  type Material,
   type MeshStandardMaterialParameters,
 } from "three";
 import type { CellItem, CellModelAsset, ViewMode } from "../data/cells";
@@ -17,7 +27,8 @@ import {
   createNativeAssetMaterial,
   createSolidAssetMaterial,
 } from "../lib/cellMaterials";
-import { useAssetProgress, useGltfAsset } from "../lib/compressedGltf";
+import { invalidateGltfAsset, useAssetProgress, useGltfAsset } from "../lib/compressedGltf";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 type CellSceneProps = {
   cell: CellItem;
@@ -106,6 +117,21 @@ type CommonModelProps = {
 };
 
 
+type GeneratedMesh = Mesh & {
+  userData: {
+    originalMaterial?: Material | Material[];
+    generatedMaterial?: Material | Material[];
+  };
+};
+
+function disposeMaterial(material: Material | Material[] | undefined) {
+  if (!material) {
+    return;
+  }
+  const list = Array.isArray(material) ? material : [material];
+  list.forEach((item) => item.dispose());
+}
+
 function AssetCellModel({
   cell,
   asset,
@@ -116,49 +142,79 @@ function AssetCellModel({
   asset: CellModelAsset;
 }) {
   const { scene } = useGltfAsset(asset.url);
+
+  // Clone and prepare the scene once per model. Geometry work (normals, vertex
+  // colors) is expensive on multi-million-vertex scans, so it must not run on
+  // every view-mode toggle.
   const clonedScene = useMemo(() => {
     const clone = scene.clone(true);
-    let meshIndex = 0;
 
     clone.traverse((node) => {
-      const mesh = node as Mesh;
+      const mesh = node as GeneratedMesh;
       if (!mesh.isMesh) {
         return;
       }
 
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.userData.originalMaterial ??= mesh.material;
+
+      if (asset.materialMode !== "native") {
+        mesh.geometry.computeVertexNormals();
+        if (asset.materialMode !== "solid") {
+          applyAssetVertexColors(mesh, cell);
+        }
+      }
+    });
+
+    return clone;
+  }, [asset.materialMode, cell, scene]);
+
+  // Materials still depend on view mode and cross section, so rebuild just the
+  // materials when those change and dispose the previous generation.
+  useMemo(() => {
+    let meshIndex = 0;
+
+    clonedScene.traverse((node) => {
+      const mesh = node as GeneratedMesh;
+      if (!mesh.isMesh) {
+        return;
+      }
+
+      const original = mesh.userData.originalMaterial ?? mesh.material;
+      let next: Material | Material[];
+
       if (asset.materialMode === "native") {
-        mesh.material = createNativeAssetMaterial({
-          original: mesh.material,
-          cell,
-          asset,
-          crossSection,
-        });
+        next = createNativeAssetMaterial({ original, cell, asset, crossSection });
       } else if (asset.materialMode === "solid") {
-        mesh.geometry.computeVertexNormals();
-        mesh.material = createSolidAssetMaterial({
-          original: mesh.material,
-          cell,
-          viewMode,
-          crossSection,
-        });
+        next = createSolidAssetMaterial({ original, cell, viewMode, crossSection });
       } else {
-        mesh.geometry.computeVertexNormals();
-        applyAssetVertexColors(mesh, cell);
-        mesh.material = createAssetMaterial({
-          original: mesh.material,
+        next = createAssetMaterial({
+          original,
           cell,
           meshIndex,
           viewMode,
           crossSection,
         });
       }
+
+      disposeMaterial(mesh.userData.generatedMaterial);
+      mesh.material = next;
+      mesh.userData.generatedMaterial = next;
       meshIndex += 1;
     });
+  }, [asset, cell, clonedScene, crossSection, viewMode]);
 
-    return clone;
-  }, [cell, scene, viewMode, crossSection]);
+  useEffect(() => {
+    return () => {
+      clonedScene.traverse((node) => {
+        const mesh = node as GeneratedMesh;
+        if (mesh.isMesh) {
+          disposeMaterial(mesh.userData.generatedMaterial);
+        }
+      });
+    };
+  }, [clonedScene]);
 
   return (
     <group
@@ -901,6 +957,27 @@ function MuscleModel({ activeOrganelle, viewMode, crossSection }: CommonModelPro
   );
 }
 
+function ProceduralModel({
+  cell,
+  activeOrganelle,
+  viewMode,
+  crossSection,
+}: Omit<CellSceneProps, "autoRotate" | "resetKey">) {
+  const common = { activeOrganelle, viewMode, crossSection };
+
+  return (
+    <>
+      {cell.modelKind === "plant" && <PlantModel {...common} />}
+      {cell.modelKind === "whiteBlood" && <WhiteBloodModel {...common} />}
+      {cell.modelKind === "neuron" && <NeuronModel {...common} />}
+      {cell.modelKind === "epithelial" && <EpithelialModel {...common} />}
+      {cell.modelKind === "bacteria" && <BacteriaModel {...common} />}
+      {cell.modelKind === "animal" && <AnimalModel {...common} />}
+      {cell.modelKind === "muscle" && <MuscleModel {...common} />}
+    </>
+  );
+}
+
 function CellModel({
   cell,
   activeOrganelle,
@@ -923,17 +1000,47 @@ function CellModel({
       {cell.modelAsset ? (
         <AssetCellModel cell={cell} asset={cell.modelAsset} {...common} />
       ) : (
-        <>
-          {cell.modelKind === "plant" && <PlantModel {...common} />}
-          {cell.modelKind === "whiteBlood" && <WhiteBloodModel {...common} />}
-          {cell.modelKind === "neuron" && <NeuronModel {...common} />}
-          {cell.modelKind === "epithelial" && <EpithelialModel {...common} />}
-          {cell.modelKind === "bacteria" && <BacteriaModel {...common} />}
-          {cell.modelKind === "animal" && <AnimalModel {...common} />}
-          {cell.modelKind === "muscle" && <MuscleModel {...common} />}
-        </>
+        <ProceduralModel cell={cell} {...common} />
       )}
     </group>
+  );
+}
+
+/**
+ * Rendered inside the canvas when a high-detail GLB fails to download or
+ * parse. Keeps an interactive specimen on screen instead of blanking the app,
+ * and offers a retry that clears the cached failure.
+ */
+function AssetFailureFallback({
+  cell,
+  error,
+  activeOrganelle,
+  viewMode,
+  crossSection,
+  onRetry,
+}: Omit<CellSceneProps, "autoRotate" | "resetKey"> & {
+  error: Error;
+  onRetry: () => void;
+}) {
+  return (
+    <>
+      <ProceduralModel
+        cell={cell}
+        activeOrganelle={activeOrganelle}
+        viewMode={viewMode}
+        crossSection={crossSection}
+      />
+      <Html center position={[0, 0.15, 0]} className="model-error">
+        <div>
+          <span>High-detail model unavailable</span>
+          <strong>{cell.name}</strong>
+          <small>{error.message}</small>
+          <button type="button" onClick={onRetry}>
+            Retry 3D model
+          </button>
+        </div>
+      </Html>
+    </>
   );
 }
 
@@ -978,88 +1085,202 @@ export function CellScene({
   resetKey,
 }: CellSceneProps) {
   const nativeMaterial = cell.modelAsset?.materialMode === "native";
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [contextLost, setContextLost] = useState(false);
+  const [renderKey, setRenderKey] = useState(0);
+  const [retryKey, setRetryKey] = useState(0);
+
+  // Three.js restores a lost context automatically, but the UI also needs to
+  // know so it can explain the pause and offer a full remount when the GPU
+  // never hands the context back. A short delay avoids flashing the notice
+  // when the context restores on its own.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return;
+    }
+
+    let lostTimer: number | null = null;
+    const onLost = () => {
+      if (lostTimer) {
+        window.clearTimeout(lostTimer);
+      }
+      lostTimer = window.setTimeout(() => setContextLost(true), 700);
+    };
+    const onRestored = () => {
+      if (lostTimer) {
+        window.clearTimeout(lostTimer);
+        lostTimer = null;
+      }
+      setContextLost(false);
+    };
+
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    return () => {
+      if (lostTimer) {
+        window.clearTimeout(lostTimer);
+      }
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+    };
+  }, [renderKey, resetKey]);
+
+  function retryModel() {
+    if (cell.modelAsset) {
+      invalidateGltfAsset(cell.modelAsset.url);
+    }
+    setRetryKey((key) => key + 1);
+  }
+
+  function restartStage() {
+    setContextLost(false);
+    setRenderKey((key) => key + 1);
+  }
 
   return (
-    <Canvas
-      key={resetKey}
-      className={`cell-canvas${nativeMaterial ? " is-native-asset" : ""}`}
-      dpr={[1, 2]}
-      shadows
-      gl={{
-        antialias: true,
-        alpha: true,
-        premultipliedAlpha: false,
-        preserveDrawingBuffer: true,
-        toneMapping: ACESFilmicToneMapping,
-        toneMappingExposure: nativeMaterial ? 1.05 : 1.18,
-      }}
-      camera={{ position: [0, 0.2, 5.8], fov: 38 }}
-    >
-      {!nativeMaterial && <color attach="background" args={["#fbf7ee"]} />}
-      <Suspense fallback={null}>
-        <Environment preset="studio" background={false} environmentIntensity={nativeMaterial ? 0.75 : 0.5} />
-      </Suspense>
-      <ambientLight intensity={nativeMaterial ? 0.65 : 0.85} />
-      <hemisphereLight
-        args={[
-          nativeMaterial ? "#fffaf0" : "#fff8ea",
-          nativeMaterial ? "#efe3d2" : "#e3ded2",
-          nativeMaterial ? 0.55 : 0.65,
-        ]}
-      />
-      <directionalLight
-        position={[4.2, 5.2, 5.8]}
-        intensity={nativeMaterial ? 1.85 : 1.95}
-        castShadow
-        shadow-mapSize={[1024, 1024]}
-        shadow-bias={-0.0001}
-      />
-      {nativeMaterial && (
-        <directionalLight
-          position={[-4.4, 2.2, 3.6]}
-          intensity={0.55}
-          color="#fff1df"
-        />
-      )}
-      <spotLight
-        position={[-3.6, 3.2, 4.6]}
-        angle={0.42}
-        penumbra={0.74}
-        intensity={nativeMaterial ? 0.4 : 0.85}
-        color={nativeMaterial ? "#fff8ec" : cell.accentSoft}
-      />
-      <pointLight
-        position={[2.8, -1.2, 3.2]}
-        intensity={nativeMaterial ? 0.28 : 0.4}
-        color={nativeMaterial ? "#ffffff" : cell.accent}
-      />
-      <Suspense fallback={<ModelLoadingOverlay cell={cell} />}>
-        <Float speed={1.25} rotationIntensity={0.08} floatIntensity={0.18}>
-          <CellModel
-            cell={cell}
-            activeOrganelle={activeOrganelle}
-            viewMode={viewMode}
-            crossSection={crossSection}
-            autoRotate={autoRotate}
+    <>
+      <Canvas
+        key={`${resetKey}:${renderKey}`}
+        ref={canvasRef}
+        className={`cell-canvas${nativeMaterial ? " is-native-asset" : ""}`}
+        dpr={[1, 1.5]}
+        shadows
+        gl={{
+          antialias: true,
+          alpha: true,
+          premultipliedAlpha: false,
+          preserveDrawingBuffer: true,
+          powerPreference: "high-performance",
+          toneMapping: ACESFilmicToneMapping,
+          toneMappingExposure: nativeMaterial ? 1.05 : 1.18,
+        }}
+        camera={{ position: [0, 0.2, 5.8], fov: 38 }}
+      >
+        {!nativeMaterial && <color attach="background" args={["#fbf7ee"]} />}
+        {/*
+          A procedural studio environment instead of a preset. Drei presets are
+          fetched from raw.githack.com at runtime, which is slow or unreachable
+          on many networks and used to reject inside Suspense, blanking the app.
+        */}
+        <Environment resolution={128} frames={1} environmentIntensity={nativeMaterial ? 0.75 : 0.5}>
+          <Lightformer
+            form="rect"
+            intensity={2.4}
+            position={[0, 3.5, 4.2]}
+            rotation={[-0.35, 0, 0]}
+            scale={[7, 4, 1]}
+            color="#fff4e2"
           />
-        </Float>
-        <ContactShadows
-          position={[0, -1.8, 0]}
-          opacity={nativeMaterial ? 0.28 : 0.34}
-          scale={nativeMaterial ? 7.8 : 7.2}
-          blur={nativeMaterial ? 2.6 : 2.0}
-          far={4.2}
-          resolution={512}
+          <Lightformer
+            form="rect"
+            intensity={1.3}
+            position={[-5, 1.2, 2.2]}
+            rotation={[0, Math.PI / 2, 0]}
+            scale={[4, 3, 1]}
+            color="#e8f0ff"
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.15}
+            position={[5, -0.8, 1.4]}
+            rotation={[0, -Math.PI / 2, 0]}
+            scale={[4, 3, 1]}
+            color="#ffe7d6"
+          />
+          <Lightformer
+            form="circle"
+            intensity={1.5}
+            position={[0, -4, 2.4]}
+            rotation={[Math.PI / 2, 0, 0]}
+            scale={4}
+            color="#e2e9f2"
+          />
+        </Environment>
+        <ambientLight intensity={nativeMaterial ? 0.65 : 0.85} />
+        <hemisphereLight
+          args={[
+            nativeMaterial ? "#fffaf0" : "#fff8ea",
+            nativeMaterial ? "#efe3d2" : "#e3ded2",
+            nativeMaterial ? 0.55 : 0.65,
+          ]}
         />
-      </Suspense>
-      <OrbitControls
-        makeDefault
-        enableDamping
-        dampingFactor={0.08}
-        enablePan
-        minDistance={3.2}
-        maxDistance={8.4}
-      />
-    </Canvas>
+        <directionalLight
+          position={[4.2, 5.2, 5.8]}
+          intensity={nativeMaterial ? 1.85 : 1.95}
+          castShadow
+          shadow-mapSize={[1024, 1024]}
+          shadow-bias={-0.0001}
+        />
+        {nativeMaterial && (
+          <directionalLight position={[-4.4, 2.2, 3.6]} intensity={0.55} color="#fff1df" />
+        )}
+        <spotLight
+          position={[-3.6, 3.2, 4.6]}
+          angle={0.42}
+          penumbra={0.74}
+          intensity={nativeMaterial ? 0.4 : 0.85}
+          color={nativeMaterial ? "#fff8ec" : cell.accentSoft}
+        />
+        <pointLight
+          position={[2.8, -1.2, 3.2]}
+          intensity={nativeMaterial ? 0.28 : 0.4}
+          color={nativeMaterial ? "#ffffff" : cell.accent}
+        />
+        <Suspense fallback={<ModelLoadingOverlay cell={cell} />}>
+          <ErrorBoundary
+            key={`${cell.id}:${retryKey}`}
+            fallback={(error) => (
+              <AssetFailureFallback
+                cell={cell}
+                error={error}
+                activeOrganelle={activeOrganelle}
+                viewMode={viewMode}
+                crossSection={crossSection}
+                onRetry={retryModel}
+              />
+            )}
+          >
+            <Float speed={1.25} rotationIntensity={0.08} floatIntensity={0.18}>
+              <CellModel
+                cell={cell}
+                activeOrganelle={activeOrganelle}
+                viewMode={viewMode}
+                crossSection={crossSection}
+                autoRotate={autoRotate}
+              />
+            </Float>
+          </ErrorBoundary>
+          <ContactShadows
+            position={[0, -1.8, 0]}
+            opacity={nativeMaterial ? 0.28 : 0.34}
+            scale={nativeMaterial ? 7.8 : 7.2}
+            blur={nativeMaterial ? 2.6 : 2.0}
+            far={4.2}
+            resolution={512}
+          />
+        </Suspense>
+        <OrbitControls
+          makeDefault
+          enableDamping
+          dampingFactor={0.08}
+          enablePan
+          minDistance={3.2}
+          maxDistance={8.4}
+        />
+      </Canvas>
+      {contextLost && (
+        <div className="canvas-status" role="alert">
+          <strong>3D rendering paused</strong>
+          <p>
+            The browser released the WebGL context, usually because of GPU memory pressure.
+            Your study data is safe.
+          </p>
+          <button type="button" onClick={restartStage}>
+            Restart 3D view
+          </button>
+        </div>
+      )}
+    </>
   );
 }

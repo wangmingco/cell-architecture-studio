@@ -115,41 +115,120 @@ function mergeChunks(chunks: Uint8Array[], byteLength: number): ArrayBuffer {
   return merged.buffer as ArrayBuffer;
 }
 
+// Large payloads are the most likely to hit a dropped connection, so retry a
+// failed chunk once before surfacing the error to the UI.
+const FETCH_ATTEMPTS = 2;
+
+async function fetchWithRetry<T>(task: () => Promise<T>): Promise<T> {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < FETCH_ATTEMPTS; attempt += 1) {
+    try {
+      return await task();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError;
+}
+
 async function fetchSingleAsset(
   url: string,
   onProgress?: (loaded: number, total: number) => void,
 ): Promise<ArrayBuffer> {
+  return fetchWithRetry(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Failed to load ${url} (${response.status})`);
+    }
+
+    const declaredTotal = Number(response.headers.get("content-length") ?? "0");
+    const total = Number.isFinite(declaredTotal) ? declaredTotal : 0;
+    if (!response.body || total <= 0) {
+      const buffer = await response.arrayBuffer();
+      onProgress?.(buffer.byteLength, buffer.byteLength);
+      return buffer;
+    }
+
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    onProgress?.(0, total);
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (value) {
+          chunks.push(value);
+          received += value.byteLength;
+          onProgress?.(received, total);
+        }
+      }
+    } finally {
+      reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+
+    return mergeChunks(chunks, received);
+  });
+}
+
+/**
+ * Streams one chunk of a split payload into the output buffer starting at
+ * `start`. Returns the number of bytes written so a retry can overwrite the
+ * partial attempt instead of appending to it.
+ */
+async function fetchPartInto(
+  url: string,
+  output: Uint8Array,
+  start: number,
+  onProgress?: (written: number) => void,
+): Promise<number> {
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Failed to load ${url} (${response.status})`);
   }
 
-  const declaredTotal = Number(response.headers.get("content-length") ?? "0");
-  const total = Number.isFinite(declaredTotal) ? declaredTotal : 0;
-  if (!response.body || total <= 0) {
-    const buffer = await response.arrayBuffer();
-    onProgress?.(buffer.byteLength, buffer.byteLength);
-    return buffer;
+  const write = (bytes: Uint8Array, written: number) => {
+    if (start + written + bytes.byteLength > output.byteLength) {
+      throw new Error(`Unexpected extra bytes in ${url}`);
+    }
+    output.set(bytes, start + written);
+  };
+
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    write(bytes, 0);
+    onProgress?.(bytes.byteLength);
+    return bytes.byteLength;
   }
 
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  onProgress?.(0, total);
+  let written = 0;
 
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value) {
+        continue;
+      }
+      write(value, written);
+      written += value.byteLength;
+      onProgress?.(written);
     }
-    if (value) {
-      chunks.push(value);
-      received += value.byteLength;
-      onProgress?.(received, total);
-    }
+  } finally {
+    reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 
-  return mergeChunks(chunks, received);
+  return written;
 }
 
 async function fetchAssetParts(
@@ -164,44 +243,22 @@ async function fetchAssetParts(
 
   for (const part of entry.parts) {
     const partUrl = directory + part.file;
-    const response = await fetch(partUrl);
-    if (!response.ok) {
-      throw new Error(`Failed to load ${partUrl} (${response.status})`);
-    }
-
     const partStart = offset;
-    if (response.body) {
-      const reader = response.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
-        if (!value) {
-          continue;
-        }
-        if (offset + value.byteLength > entry.bytes) {
-          throw new Error(`Unexpected extra bytes in ${partUrl}`);
-        }
-        output.set(value, offset);
-        offset += value.byteLength;
-        onProgress?.(offset, entry.bytes);
-      }
-    } else {
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (offset + bytes.byteLength > entry.bytes) {
-        throw new Error(`Unexpected extra bytes in ${partUrl}`);
-      }
-      output.set(bytes, offset);
-      offset += bytes.byteLength;
-      onProgress?.(offset, entry.bytes);
-    }
 
-    if (offset - partStart !== part.bytes) {
-      throw new Error(
-        `Model chunk ${part.file} is ${offset - partStart} bytes, expected ${part.bytes}.`,
-      );
-    }
+    const written = await fetchWithRetry(async () => {
+      const bytes = await fetchPartInto(partUrl, output, partStart, (partLoaded) => {
+        onProgress?.(Math.min(partStart + partLoaded, entry.bytes), entry.bytes);
+      });
+      if (bytes !== part.bytes) {
+        throw new Error(
+          `Model chunk ${part.file} is ${bytes} bytes, expected ${part.bytes}.`,
+        );
+      }
+      return bytes;
+    });
+
+    offset = partStart + written;
+    onProgress?.(offset, entry.bytes);
   }
 
   if (offset !== entry.bytes) {
@@ -237,7 +294,33 @@ export async function fetchAssetBuffer(
     buffer = await fetchAssetParts(url, entry, onProgress);
   }
 
-  return isGzip(buffer) ? gunzip(buffer) : buffer;
+  if (!isGzip(buffer)) {
+    return buffer;
+  }
+
+  try {
+    return await gunzip(buffer);
+  } catch (error) {
+    throw new Error(
+      `The downloaded model ${assetFileName(url)} is incomplete or corrupt.`,
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * Drops a cached model (including cached failures) so the next render starts a
+ * fresh download. Used by the retry action in the 3D stage.
+ */
+export function invalidateGltfAsset(url: string): void {
+  const entry = gltfCache.get(url);
+  if (entry?.status === "pending") {
+    // Do not orphan an in-flight download; let it finish or fail normally.
+    return;
+  }
+  gltfCache.delete(url);
+  progressEntries.delete(url);
+  publishProgress();
 }
 
 /**

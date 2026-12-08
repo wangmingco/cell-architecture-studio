@@ -2,6 +2,7 @@ import { Box, Camera, CircleDot, EyeOff, Maximize, RotateCcw, type LucideIcon } 
 import type { CellItem, ViewMode } from "../data/cells";
 import { captureScreenshot, exportGlb, toggleFullscreen } from "../lib/download";
 import { CellScene } from "./CellScene";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 type ModeOption = { id: ViewMode; label: string; Icon: LucideIcon };
 
@@ -84,14 +85,31 @@ export function Stage({
         </div>
 
         <div className="canvas-wrap">
-          <CellScene
-            cell={cell}
-            activeOrganelle={activeOrganelle}
-            viewMode={viewMode}
-            crossSection={crossSection}
-            autoRotate={autoRotate}
-            resetKey={resetKey}
-          />
+          <ErrorBoundary
+            key={`${cell.id}:${resetKey}`}
+            fallback={(error, reset) => (
+              <div className="canvas-status canvas-status-inline" role="alert">
+                <strong>3D stage could not start</strong>
+                <p>
+                  This usually means WebGL is unavailable or the GPU rejected the scene. The rest of
+                  the studio still works.
+                </p>
+                <pre>{error.message}</pre>
+                <button type="button" onClick={reset}>
+                  Try again
+                </button>
+              </div>
+            )}
+          >
+            <CellScene
+              cell={cell}
+              activeOrganelle={activeOrganelle}
+              viewMode={viewMode}
+              crossSection={crossSection}
+              autoRotate={autoRotate}
+              resetKey={resetKey}
+            />
+          </ErrorBoundary>
         </div>
 
         <div className="stage-toolbar">

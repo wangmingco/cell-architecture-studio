@@ -118,6 +118,8 @@ The highest fidelity specimens are loaded from `public/models/` and configured i
 
 Models are stored gzip-compressed. `src/lib/compressedGltf.ts` downloads the `.glb.gz` payload, inflates it with the browser `DecompressionStream` API, and parses the GLB in memory. The GLB export tool inflates the payload again so users still receive a standard `.glb` file. Re-run `npm run assets:compress` after adding a new `.glb` model.
 
+Payloads larger than 20 MiB are split into `.glb.gz.partNN` chunks and recorded in `src/data/modelParts.json`. This keeps every static asset below Cloudflare's 25 MiB per-file limit; the loader downloads the chunks in order, joins them, then inflates the result.
+
 Transparent PNG references in `public/cell-renders-transparent/` are used for thumbnails and model previews. Detailed provenance is tracked in `docs/ASSETS.md`.
 
 ## Verification
