@@ -1,5 +1,18 @@
 import { useSyncExternalStore } from "react";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import modelPartsJson from "../data/modelParts.json";
+
+type ModelAssetPart = {
+  file: string;
+  bytes: number;
+};
+
+type ModelAssetEntry = {
+  bytes: number;
+  parts: ModelAssetPart[];
+};
+
+const modelParts = modelPartsJson as Record<string, ModelAssetEntry>;
 
 type AssetProgress = {
   active: boolean;
@@ -82,6 +95,16 @@ async function gunzip(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   return new Response(stream).arrayBuffer();
 }
 
+function assetFileName(url: string): string {
+  const slash = url.lastIndexOf("/");
+  return slash >= 0 ? url.slice(slash + 1) : url;
+}
+
+function assetDirectory(url: string): string {
+  const slash = url.lastIndexOf("/");
+  return slash >= 0 ? url.slice(0, slash + 1) : "";
+}
+
 function mergeChunks(chunks: Uint8Array[], byteLength: number): ArrayBuffer {
   const merged = new Uint8Array(byteLength);
   let offset = 0;
@@ -92,15 +115,7 @@ function mergeChunks(chunks: Uint8Array[], byteLength: number): ArrayBuffer {
   return merged.buffer as ArrayBuffer;
 }
 
-/**
- * Downloads an asset and transparently inflates it when the payload is gzip.
- *
- * This handles both cases on purpose: most static hosts serve `.glb.gz` as raw
- * bytes (so we inflate manually), but a host that sets `Content-Encoding: gzip`
- * will let the browser inflate it first. Checking the gzip magic bytes keeps
- * both paths working.
- */
-export async function fetchAssetBuffer(
+async function fetchSingleAsset(
   url: string,
   onProgress?: (loaded: number, total: number) => void,
 ): Promise<ArrayBuffer> {
@@ -111,30 +126,115 @@ export async function fetchAssetBuffer(
 
   const declaredTotal = Number(response.headers.get("content-length") ?? "0");
   const total = Number.isFinite(declaredTotal) ? declaredTotal : 0;
-  let buffer: ArrayBuffer;
+  if (!response.body || total <= 0) {
+    const buffer = await response.arrayBuffer();
+    onProgress?.(buffer.byteLength, buffer.byteLength);
+    return buffer;
+  }
 
-  if (response.body && total > 0) {
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-    onProgress?.(0, total);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  onProgress?.(0, total);
 
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      if (value) {
-        chunks.push(value);
-        received += value.byteLength;
-        onProgress?.(received, total);
-      }
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    if (value) {
+      chunks.push(value);
+      received += value.byteLength;
+      onProgress?.(received, total);
+    }
+  }
+
+  return mergeChunks(chunks, received);
+}
+
+async function fetchAssetParts(
+  url: string,
+  entry: ModelAssetEntry,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  const directory = assetDirectory(url);
+  const output = new Uint8Array(entry.bytes);
+  let offset = 0;
+  onProgress?.(0, entry.bytes);
+
+  for (const part of entry.parts) {
+    const partUrl = directory + part.file;
+    const response = await fetch(partUrl);
+    if (!response.ok) {
+      throw new Error(`Failed to load ${partUrl} (${response.status})`);
     }
 
-    buffer = mergeChunks(chunks, received);
+    const partStart = offset;
+    if (response.body) {
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (!value) {
+          continue;
+        }
+        if (offset + value.byteLength > entry.bytes) {
+          throw new Error(`Unexpected extra bytes in ${partUrl}`);
+        }
+        output.set(value, offset);
+        offset += value.byteLength;
+        onProgress?.(offset, entry.bytes);
+      }
+    } else {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (offset + bytes.byteLength > entry.bytes) {
+        throw new Error(`Unexpected extra bytes in ${partUrl}`);
+      }
+      output.set(bytes, offset);
+      offset += bytes.byteLength;
+      onProgress?.(offset, entry.bytes);
+    }
+
+    if (offset - partStart !== part.bytes) {
+      throw new Error(
+        `Model chunk ${part.file} is ${offset - partStart} bytes, expected ${part.bytes}.`,
+      );
+    }
+  }
+
+  if (offset !== entry.bytes) {
+    throw new Error(`Model asset ${url} is incomplete.`);
+  }
+
+  return output.buffer as ArrayBuffer;
+}
+
+/**
+ * Downloads an asset (joining Cloudflare-safe chunks when necessary) and
+ * transparently inflates it when the payload is gzip.
+ *
+ * This handles both cases on purpose: most static hosts serve `.glb.gz` as raw
+ * bytes (so we inflate manually), but a host that sets `Content-Encoding: gzip`
+ * will let the browser inflate it first. Checking the gzip magic bytes keeps
+ * both paths working.
+ */
+export async function fetchAssetBuffer(
+  url: string,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  const entry = modelParts[assetFileName(url)];
+  let buffer: ArrayBuffer;
+
+  if (!entry || entry.parts.length === 1) {
+    // A single `.glb.gz` file may be served with `Content-Encoding: gzip`, in
+    // which case the browser has already inflated it. Read it dynamically and
+    // let the gzip magic check decide whether another inflate is needed.
+    const file = entry ? assetDirectory(url) + entry.parts[0].file : url;
+    buffer = await fetchSingleAsset(file, onProgress);
   } else {
-    buffer = await response.arrayBuffer();
-    onProgress?.(buffer.byteLength, buffer.byteLength);
+    buffer = await fetchAssetParts(url, entry, onProgress);
   }
 
   return isGzip(buffer) ? gunzip(buffer) : buffer;

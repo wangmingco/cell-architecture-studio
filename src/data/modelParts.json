@@ -1,0 +1,55 @@
+{
+  "animal-cell-nih.glb.gz": {
+    "bytes": 750524,
+    "parts": [
+      {
+        "file": "animal-cell-nih.glb.gz",
+        "bytes": 750524
+      }
+    ]
+  },
+  "bacteria-wall-nih.glb.gz": {
+    "bytes": 212130,
+    "parts": [
+      {
+        "file": "bacteria-wall-nih.glb.gz",
+        "bytes": 212130
+      }
+    ]
+  },
+  "neuron-nih.glb.gz": {
+    "bytes": 1410396,
+    "parts": [
+      {
+        "file": "neuron-nih.glb.gz",
+        "bytes": 1410396
+      }
+    ]
+  },
+  "plant-cell-first001.glb.gz": {
+    "bytes": 28239201,
+    "parts": [
+      {
+        "file": "plant-cell-first001.glb.gz.part01",
+        "bytes": 20971520
+      },
+      {
+        "file": "plant-cell-first001.glb.gz.part02",
+        "bytes": 7267681
+      }
+    ]
+  },
+  "white-blood-cell-user.glb.gz": {
+    "bytes": 27717389,
+    "parts": [
+      {
+        "file": "white-blood-cell-user.glb.gz.part01",
+        "bytes": 20971520
+      },
+      {
+        "file": "white-blood-cell-user.glb.gz.part02",
+        "bytes": 6745869
+      }
+    ]
+  }
+}
