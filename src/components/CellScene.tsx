@@ -1,5 +1,5 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Center, ContactShadows, Environment, Float, Html, OrbitControls, RoundedBox, useGLTF, useProgress } from "@react-three/drei";
+import { Center, ContactShadows, Environment, Float, Html, OrbitControls, RoundedBox } from "@react-three/drei";
 import { ACESFilmicToneMapping } from "three";
 import { Suspense, useMemo, useRef } from "react";
 import {
@@ -17,6 +17,7 @@ import {
   createNativeAssetMaterial,
   createSolidAssetMaterial,
 } from "../lib/cellMaterials";
+import { useAssetProgress, useGltfAsset } from "../lib/compressedGltf";
 
 type CellSceneProps = {
   cell: CellItem;
@@ -114,7 +115,7 @@ function AssetCellModel({
   cell: CellItem;
   asset: CellModelAsset;
 }) {
-  const { scene } = useGLTF(asset.url, true, true);
+  const { scene } = useGltfAsset(asset.url);
   const clonedScene = useMemo(() => {
     const clone = scene.clone(true);
     let meshIndex = 0;
@@ -937,8 +938,9 @@ function CellModel({
 }
 
 function ModelLoadingOverlay({ cell }: { cell: CellItem }) {
-  const { progress, loaded, total } = useProgress();
-  const displayProgress = Math.max(2, Math.min(100, Math.round(progress)));
+  const { loaded, total } = useAssetProgress();
+  const ratio = total > 0 ? (loaded / total) * 100 : 0;
+  const displayProgress = Math.max(2, Math.min(100, Math.round(ratio)));
   const mbLoaded = loaded ? (loaded / (1024 * 1024)).toFixed(1) : null;
   const mbTotal = total ? (total / (1024 * 1024)).toFixed(1) : null;
   const sourceLabel = cell.modelAsset?.sourceLabel;

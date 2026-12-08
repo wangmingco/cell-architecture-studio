@@ -59,11 +59,11 @@ An interactive cell architecture gallery built with React, Vite, Three.js, and s
 |   |-- media/
 |   `-- ASSETS.md
 |-- public/
-|   |-- cell-renders/
 |   |-- cell-renders-transparent/
-|   |-- models/
+|   |-- models/            # gzip-compressed .glb.gz payloads
 |   `-- nih-previews/
 |-- scripts/
+|   |-- compress-assets.mjs
 |   `-- verify.mjs
 `-- src/
     |-- App.tsx
@@ -110,11 +110,13 @@ The highest fidelity specimens are loaded from `public/models/` and configured i
 
 | Specimen | Current asset |
 | --- | --- |
-| Plant Cell | `public/models/plant-cell-first001.glb` |
-| White Blood Cell | `public/models/white-blood-cell-user.glb` |
-| Animal Cell | `public/models/animal-cell-nih.glb` |
-| Neuron | `public/models/neuron-nih.glb` |
-| Bacteria Wall | `public/models/bacteria-wall-nih.glb` |
+| Plant Cell | `public/models/plant-cell-first001.glb.gz` |
+| White Blood Cell | `public/models/white-blood-cell-user.glb.gz` |
+| Animal Cell | `public/models/animal-cell-nih.glb.gz` |
+| Neuron | `public/models/neuron-nih.glb.gz` |
+| Bacteria Wall | `public/models/bacteria-wall-nih.glb.gz` |
+
+Models are stored gzip-compressed. `src/lib/compressedGltf.ts` downloads the `.glb.gz` payload, inflates it with the browser `DecompressionStream` API, and parses the GLB in memory. The GLB export tool inflates the payload again so users still receive a standard `.glb` file. Re-run `npm run assets:compress` after adding a new `.glb` model.
 
 Transparent PNG references in `public/cell-renders-transparent/` are used for thumbnails and model previews. Detailed provenance is tracked in `docs/ASSETS.md`.
 

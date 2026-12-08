@@ -1,4 +1,5 @@
 import type { CellItem } from "../data/cells";
+import { fetchAssetBuffer } from "./compressedGltf";
 
 type Notify = (message: string) => void;
 
@@ -50,9 +51,10 @@ export async function exportGlb(cell: CellItem, onToast: Notify): Promise<void> 
   }
   onToast(`Preparing ${cell.name} model…`);
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(String(res.status));
-    const blob = await res.blob();
+    // The stored asset is gzip-compressed; inflate it so the downloaded file
+    // is a valid, directly usable .glb.
+    const buffer = await fetchAssetBuffer(url);
+    const blob = new Blob([buffer], { type: "model/gltf-binary" });
     const objectUrl = URL.createObjectURL(blob);
     triggerDownload(objectUrl, `${slugify(cell.name)}.glb`);
     URL.revokeObjectURL(objectUrl);

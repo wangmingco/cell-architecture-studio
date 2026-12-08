@@ -83,7 +83,7 @@ export const cells: CellItem[] = [
       aspect: "square",
     },
     modelAsset: {
-      url: "/models/plant-cell-first001.glb",
+      url: "/models/plant-cell-first001.glb.gz",
       previewUrl: "/cell-renders-transparent/plant.png",
       sourceLabel: "User Plant Cell GLB first001",
       sourceUrl: "local:/Users/lank/Downloads/first001.glb",
@@ -178,7 +178,7 @@ export const cells: CellItem[] = [
       aspect: "square",
     },
     modelAsset: {
-      url: "/models/white-blood-cell-user.glb",
+      url: "/models/white-blood-cell-user.glb.gz",
       previewUrl: "/cell-renders-transparent/white-blood.png",
       sourceLabel: "User White Blood Cell GLB",
       sourceUrl: "local:/Users/lank/Downloads/second.glb",
@@ -259,7 +259,7 @@ export const cells: CellItem[] = [
       aspect: "wide",
     },
     modelAsset: {
-      url: "/models/neuron-nih.glb",
+      url: "/models/neuron-nih.glb.gz",
       previewUrl: "/nih-previews/neuron-nih.png",
       sourceLabel: "NIH 3D Neuron",
       sourceUrl: "https://3d.nih.gov/entries/3DPX-015796/2",
@@ -411,7 +411,7 @@ export const cells: CellItem[] = [
       aspect: "landscape",
     },
     modelAsset: {
-      url: "/models/bacteria-wall-nih.glb",
+      url: "/models/bacteria-wall-nih.glb.gz",
       previewUrl: "/nih-previews/bacteria-wall-nih.png",
       sourceLabel: "NIH 3D Gram Positive Cell Wall",
       sourceUrl: "https://3d.nih.gov/entries/3DPX-010752/2",
@@ -492,7 +492,7 @@ export const cells: CellItem[] = [
       aspect: "square",
     },
     modelAsset: {
-      url: "/models/animal-cell-nih.glb",
+      url: "/models/animal-cell-nih.glb.gz",
       previewUrl: "/nih-previews/animal-cell-nih.png",
       sourceLabel: "NIH 3D Animal Cell",
       sourceUrl: "https://3d.nih.gov/entries/3DPX-015797/2",
