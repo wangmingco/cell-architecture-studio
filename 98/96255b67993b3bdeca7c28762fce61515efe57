@@ -1,0 +1,22 @@
+scripts/compress-assets.mjs
+  s_e1243813b4c4cf::t_6f3a4fc74c50ee 3-9,12-13,15-16,20-21,27,30-35,40-42,44-62,65-83,85-86,88-90,93-100,102-103,105-108,110-121,124-168,170,172-173
+src/lib/compressedGltf.ts
+  s_e1243813b4c4cf::t_90baa7f2831327 3-15,98-107,118,129-153,155-163,165-188,190-193,195-203,205-209,211-227
+  s_e1243813b4c4cf::t_c5b2514cdb5a26 228-235,237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.5.3",
+  "base_commit_sha": "9896255b67993b3bdeca7c28762fce61515efe57",
+  "prompts": {},
+  "sessions": {
+    "s_e1243813b4c4cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dac1ff087ffeATZmxuNPV8oSDg",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    }
+  }
+}
